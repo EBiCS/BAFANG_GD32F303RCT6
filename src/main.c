@@ -59,6 +59,7 @@ FlagStatus receive_flag;
 FlagStatus PAS_flag=0;
 FlagStatus Speed_flag=0;
 FlagStatus reg_ADC_flag=0;
+FlagStatus inj_ADC_flag=0;
 FlagStatus OnOffButton_flag=0;
 FlagStatus BC_limit_flag=0;
 FlagStatus recalibration_flag=0;
@@ -78,6 +79,7 @@ void adc_config(void);
 void timer0_config(void); //PWM for Mosfet driver
 void timer1_config(void); //PWM for triggering regular ADC
 void get_torque_correction(void);
+void get_phase_current_offset(void);
 void timer3_config(void); // Input capture for signal Z of encoder
 void timer4_config(void); // Input capture for signal PWM of encoder
 void Encoder_Init(void); // Quadrature signal A/B on timer2
@@ -140,6 +142,9 @@ int32_t torque_offset_correction=0;
 int32_t q31_rotorposition_hall=0;
 q31_t q31_rotorposition_absolute=0;
 int8_t i8_recent_rotor_direction=0;
+uint16_t ui16_ph_1_offset=2033;
+uint16_t ui16_ph_2_offset=2033;
+uint16_t ui16_ph_3_offset=2033;
 
 uint16_t ui16_tim2_recent=0;
 uint16_t uint16_full_rotation_counter=0;
@@ -377,7 +382,7 @@ int main(void)
     }
 
     get_torque_correction();
-
+    get_phase_current_offset();
 
     while((adc_value[1])>3000);//safety for bricked throttle
 
@@ -745,17 +750,17 @@ void adc_config(void)
     adc_regular_channel_config(ADC0, 8, ADC_CHANNEL_3, ADC_SAMPLETIME_239POINT5);// Phase2 current
 
     adc_inserted_channel_config(ADC0, 0, ADC_CHANNEL_5, ADC_SAMPLETIME_55POINT5);
-    adc_inserted_channel_offset_config(ADC0, ADC_INSERTED_CHANNEL_0, 2033); //hardcoded, to be improved
+    adc_inserted_channel_offset_config(ADC0, ADC_INSERTED_CHANNEL_0, ui16_ph_3_offset); //set by get_phase_current_offset()
 
     adc_inserted_channel_config(ADC1, 0, ADC_CHANNEL_3, ADC_SAMPLETIME_55POINT5);
 //    adc_inserted_channel_config(ADC1, 1, ADC_CHANNEL_5, ADC_SAMPLETIME_55POINT5);
 
-    adc_inserted_channel_offset_config(ADC1, ADC_INSERTED_CHANNEL_0, 2045); //hardcoded, to be improved
+    adc_inserted_channel_offset_config(ADC1, ADC_INSERTED_CHANNEL_0, ui16_ph_2_offset); //set by get_phase_current_offset()
 //    adc_inserted_channel_offset_config(ADC1, ADC_INSERTED_CHANNEL_1, 2033); //hardcoded, to be improved
 
 
     adc_inserted_channel_config(ADC2, 0, ADC_CHANNEL_2, ADC_SAMPLETIME_55POINT5);
-    adc_inserted_channel_offset_config(ADC2, ADC_INSERTED_CHANNEL_0, 2033); //hardcoded, to be improved
+    adc_inserted_channel_offset_config(ADC2, ADC_INSERTED_CHANNEL_0, ui16_ph_1_offset); //set by get_phase_current_offset()
 
 
     /* ADC trigger config */
@@ -1475,64 +1480,68 @@ void ADC0_1_IRQHandler(void)
     /* read ADC inserted group data register */
 
     //gpio_bit_write(GPIOB, GPIO_PIN_0,1);
-    __disable_irq();
     i16_ph1_current = adc_inserted_data_read(ADC2, ADC_INSERTED_CHANNEL_0);
     i16_ph2_current = adc_inserted_data_read(ADC1, ADC_INSERTED_CHANNEL_0);
     i16_ph3_current = adc_inserted_data_read(ADC0, ADC_INSERTED_CHANNEL_0);
-	switch (MS.char_dyn_adc_state) //read in according to state
-		{
-		case 1: //Phase C at high dutycycles, read from A+B directly
+    if (inj_ADC_flag){
+        __disable_irq();
+
+		switch (MS.char_dyn_adc_state) //read in according to state
 			{
-				//first reading is correct, do nothing
-			}
-			break;
-		case 2: //Phase A at high dutycycles, read from B+C (A = -B -C)
-			{
+			case 1: //Phase C at high dutycycles, read from A+B directly
+				{
+					//first reading is correct, do nothing
+				}
+				break;
+			case 2: //Phase A at high dutycycles, read from B+C (A = -B -C)
+				{
 
-				//overwrite A with -B-C
-				i16_ph1_current = -i16_ph2_current-i16_ph3_current;
+					//overwrite A with -B-C
+					i16_ph1_current = -i16_ph2_current-i16_ph3_current;
 
-			}
-			break;
-		case 3: //Phase B at high dutycycles, read from A+C (B=-A-C)
-			{
+				}
+				break;
+			case 3: //Phase B at high dutycycles, read from A+C (B=-A-C)
+				{
 
-				//overwrite B with -A-C
-				i16_ph2_current = -i16_ph1_current-i16_ph3_current;
-			}
-			break;
+					//overwrite B with -A-C
+					i16_ph2_current = -i16_ph1_current-i16_ph3_current;
+				}
+				break;
 
-		case 0: //timeslot too small for ADC
-			{
-				//do nothing
-			}
-			break;
-
-
+			case 0: //timeslot too small for ADC
+				{
+					//do nothing
+				}
+				break;
 
 
-		} // end case
 
-	if(MS.hall_angle_detect_flag){
-		if(i8_recent_rotor_direction)q31_rotorposition_absolute=(int32_t)(TIMER_CNT(TIMER2)*5237765); //=2^32/820, 4096 pulses per mechanical revolution, 5 pole pairs
-		else q31_rotorposition_absolute=AngleFromPWM;
-	}
-	//get the Phase with highest duty cycle for dynamic phase current reading
-	dyn_adc_state(q31_rotorposition_absolute);
 
-    //q31_rotorposition_absolute=(int16_t)((180.0/75.0)*(float)(1<<31));
-    if(ui_8_PWM_ON_Flag){
-		FOC_calculation(i16_ph1_current, i16_ph2_current,
-					q31_rotorposition_absolute,
-					(((int16_t) MP.reverse * i8_reverse_flag)
-							* MS.i_q_setpoint), &MS, &MP);
+			} // end case
 
-		timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_0,switchtime[0]);
-		timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_1,switchtime[1]);
-		timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_2,switchtime[2]);
+		if(MS.hall_angle_detect_flag){
+			if(i8_recent_rotor_direction)q31_rotorposition_absolute=(int32_t)(TIMER_CNT(TIMER2)*5237765); //=2^32/820, 4096 pulses per mechanical revolution, 5 pole pairs
+			else q31_rotorposition_absolute=AngleFromPWM;
+		}
+		//get the Phase with highest duty cycle for dynamic phase current reading
+		dyn_adc_state(q31_rotorposition_absolute);
 
+	    //q31_rotorposition_absolute=(int16_t)((180.0/75.0)*(float)(1<<31));
+	    if(ui_8_PWM_ON_Flag){
+			FOC_calculation(i16_ph1_current, i16_ph2_current,
+						q31_rotorposition_absolute,
+						(((int16_t) MP.reverse * i8_reverse_flag)
+								* MS.i_q_setpoint), &MS, &MP);
+
+			timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_0,switchtime[0]);
+			timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_1,switchtime[1]);
+			timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_2,switchtime[2]);
+
+	    }
+        __enable_irq();
     }
-    __enable_irq();
+    inj_ADC_flag=1;
     //gpio_bit_write(GPIOB, GPIO_PIN_0,0);
 }
 
@@ -1858,6 +1867,39 @@ void get_torque_correction(void){
     torque_offset_correction=740-((torque_offset_correction*3300)>>12);
     corrections++;
     if(MP.TS_recalibration)recalibration_flag=0;
+}
+
+void get_phase_current_offset(void){
+	int32_t sum_ph1=0, sum_ph2=0, sum_ph3=0;
+
+	//PWM with 50% duty cycle on all phases -> no phase current flows
+	timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_0,_T>>1);
+	timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_1,_T>>1);
+	timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_2,_T>>1);
+	timer_primary_output_config(TIMER0,ENABLE);
+	ui_8_PWM_ON_Flag=1;
+
+	for (int i = 0; i < 8000; i++) {//let the ADC stabilize
+		inj_ADC_flag=0;
+		while(!inj_ADC_flag);
+	}
+
+	for (int i = 0; i < 64; i++) {
+		inj_ADC_flag=0;
+		while(!inj_ADC_flag);
+		sum_ph1+=i16_ph1_current;
+		sum_ph2+=i16_ph2_current;
+		sum_ph3+=i16_ph3_current;
+	}
+	timer_primary_output_config(TIMER0,DISABLE);
+	ui_8_PWM_ON_Flag=0;
+	ui16_ph_1_offset=sum_ph1>>6;
+	ui16_ph_2_offset=sum_ph2>>6;
+	ui16_ph_3_offset=sum_ph3>>6;
+
+	adc_inserted_channel_offset_config(ADC0, ADC_INSERTED_CHANNEL_0, ui16_ph_3_offset);
+	adc_inserted_channel_offset_config(ADC1, ADC_INSERTED_CHANNEL_0, ui16_ph_2_offset);
+	adc_inserted_channel_offset_config(ADC2, ADC_INSERTED_CHANNEL_0, ui16_ph_1_offset);
 }
 
 uint16_t update_setpoint(void){
