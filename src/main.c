@@ -64,6 +64,7 @@ FlagStatus receive_flag;
 FlagStatus PAS_flag=0;
 FlagStatus Speed_flag=0;
 FlagStatus reg_ADC_flag=0;
+FlagStatus inj_ADC_flag=0;
 FlagStatus OnOffButton_flag=0;
 FlagStatus BC_limit_flag=0;
 uint8_t Backwards_counter=0;
@@ -110,6 +111,7 @@ void Speed_processing(void);
 uint16_t map_rezi(int32_t actual_value, int32_t actual_time, int32_t timeout, int32_t decay_base);
 int32_t map_exp (int32_t x, int32_t in_min, int32_t in_max, int32_t out_min, int32_t out_max);
 uint16_t update_setpoint(void);
+void get_phase_current_offset(void);
 int16_t T_NTC(uint16_t ADC);
 float u32_to_deg=0.00000008381903171539;
 uint16_t slow_loop_counter=0;
@@ -143,6 +145,9 @@ uint32_t ui32_erps_cumulated=0;
 int32_t q31_rotorposition_hall=0;
 q31_t q31_rotorposition_absolute=0;
 int8_t i8_recent_rotor_direction=0;
+uint16_t ui16_ph_1_offset=0;
+uint16_t ui16_ph_2_offset=0;
+uint16_t ui16_ph_3_offset=0;
 
 
 uint16_t ui16_tim2_recent=0;
@@ -395,6 +400,9 @@ int main(void)
     }
     torque_offset_correction=(torque_offset_correction>>6);
     torque_offset_correction=740-((torque_offset_correction*3300)>>12);
+
+    get_phase_current_offset();
+
   //  while((adc_value[1])>3000);//safety for bricked throttle
 
 	helper_cadence=((float)1.0/((float)1.0+(float)MP.Cadence_exponent));
@@ -737,17 +745,17 @@ void adc_config(void)
     adc_regular_channel_config(ADC0, 8, ADC_CHANNEL_3, ADC_SAMPLETIME_239POINT5);// Phase2 current
 
     adc_inserted_channel_config(ADC0, 0, ADC_CHANNEL_5, ADC_SAMPLETIME_55POINT5);
-    adc_inserted_channel_offset_config(ADC0, ADC_INSERTED_CHANNEL_0, 2012); //hardcoded, to be improved
+    adc_inserted_channel_offset_config(ADC0, ADC_INSERTED_CHANNEL_0, ui16_ph_3_offset); //set by get_phase_current_offset()
 
     adc_inserted_channel_config(ADC1, 0, ADC_CHANNEL_3, ADC_SAMPLETIME_55POINT5);
 //    adc_inserted_channel_config(ADC1, 1, ADC_CHANNEL_5, ADC_SAMPLETIME_55POINT5);
 
-    adc_inserted_channel_offset_config(ADC1, ADC_INSERTED_CHANNEL_0, 2028); //hardcoded, to be improved
+    adc_inserted_channel_offset_config(ADC1, ADC_INSERTED_CHANNEL_0, ui16_ph_2_offset); //set by get_phase_current_offset()
 //    adc_inserted_channel_offset_config(ADC1, ADC_INSERTED_CHANNEL_1, 2033); //hardcoded, to be improved
 
 
     adc_inserted_channel_config(ADC2, 0, ADC_CHANNEL_2, ADC_SAMPLETIME_55POINT5);
-    adc_inserted_channel_offset_config(ADC2, ADC_INSERTED_CHANNEL_0, 2020); //hardcoded, to be improved
+    adc_inserted_channel_offset_config(ADC2, ADC_INSERTED_CHANNEL_0, ui16_ph_1_offset); //set by get_phase_current_offset()
 
 
     /* ADC trigger config */
@@ -1496,87 +1504,91 @@ void ADC0_1_IRQHandler(void)
     adc_interrupt_flag_clear(ADC1, ADC_INT_FLAG_EOIC);
     /* read ADC inserted group data register */
 
-    __disable_irq();
     i16_ph1_current = adc_inserted_data_read(ADC2, ADC_INSERTED_CHANNEL_0);
     i16_ph2_current = adc_inserted_data_read(ADC1, ADC_INSERTED_CHANNEL_0);
     i16_ph3_current = adc_inserted_data_read(ADC0, ADC_INSERTED_CHANNEL_0);
 
 
-	switch (MS.char_dyn_adc_state) //read in according to state
-		{
-		case 1: //Phase C at high dutycycles, read from A+B directly
+    if (inj_ADC_flag){
+        __disable_irq();
+
+		switch (MS.char_dyn_adc_state) //read in according to state
 			{
-				//first reading is correct, do nothing
-			}
-			break;
-		case 2: //Phase A at high dutycycles, read from B+C (A = -B -C)
-			{
+			case 1: //Phase C at high dutycycles, read from A+B directly
+				{
+					//first reading is correct, do nothing
+				}
+				break;
+			case 2: //Phase A at high dutycycles, read from B+C (A = -B -C)
+				{
 
-				//overwrite A with -B-C
-				i16_ph1_current = -i16_ph2_current-i16_ph3_current;
+					//overwrite A with -B-C
+					i16_ph1_current = -i16_ph2_current-i16_ph3_current;
 
-			}
-			break;
-		case 3: //Phase B at high dutycycles, read from A+C (B=-A-C)
-			{
+				}
+				break;
+			case 3: //Phase B at high dutycycles, read from A+C (B=-A-C)
+				{
 
-				//overwrite B with -A-C
-				i16_ph2_current = -i16_ph1_current-i16_ph3_current;
-			}
-			break;
+					//overwrite B with -A-C
+					i16_ph2_current = -i16_ph1_current-i16_ph3_current;
+				}
+				break;
 
-		case 0: //timeslot too small for ADC
-			{
-				//do nothing
-			}
-			break;
-
-
+			case 0: //timeslot too small for ADC
+				{
+					//do nothing
+				}
+				break;
 
 
-		} // end case
 
-    //get the recent timer value from the Hall timer
-    ui16_tim2_recent = timer_counter_read(TIMER2);
-    if (ui16_tim2_recent>SIXSTEPTHRESHOLD<<1){
-    	ui16_timertics=SIXSTEPTHRESHOLD<<1;
-    	uint32_tics_filtered=ui16_timertics<<3;
+
+			} // end case
+
+	    //get the recent timer value from the Hall timer
+	    ui16_tim2_recent = timer_counter_read(TIMER2);
+	    if (ui16_tim2_recent>SIXSTEPTHRESHOLD<<1){
+	    	ui16_timertics=SIXSTEPTHRESHOLD<<1;
+	    	uint32_tics_filtered=ui16_timertics<<3;
+	    }
+	    //check the speed for sixstep threshold
+		if (ui16_timertics < SIXSTEPTHRESHOLD && ui16_tim2_recent < 200)
+			ui8_6step_flag = 0;
+		if (ui16_timertics > (SIXSTEPTHRESHOLD * 6) >> 2)
+			ui8_6step_flag = 1;
+
+	    // extrapolate rotorposition from filtered speed reading
+	    if(MS.hall_angle_detect_flag){//q31_rotorposition_absolute = q31_rotorposition_hall + (q31_t) ((float)(i8_recent_rotor_direction * (deg_30<<1) * ui16_tim2_recent)/(float)(uint32_tics_filtered>>3));//
+	//Speed PLL not implemented yet.
+	    	if(!ui8_6step_flag){
+	    	q31_rotorposition_absolute = q31_rotorposition_hall + MP.angle_correction +
+	    									+ (q31_t) (i8_recent_rotor_direction
+	    											* ((10923 * ui16_tim2_recent)
+	    													/ (uint32_tics_filtered>>3)) << 16);//interpolate angle between two hallevents by scaling timer2 tics, 10923<<16 is 715827883 = 60deg
+	    	}
+	    	else q31_rotorposition_absolute = q31_rotorposition_hall - MP.reverse * deg_30; //offset of 30 degree to get the middle of the sector
+
+	    }
+
+		//get the Phase with highest duty cycle for dynamic phase current reading
+		dyn_adc_state(q31_rotorposition_absolute);
+
+	    //q31_rotorposition_absolute=(int16_t)((180.0/75.0)*(float)(1<<31));
+	    if(ui_8_PWM_ON_Flag){
+			FOC_calculation(i16_ph1_current, i16_ph2_current,
+						q31_rotorposition_absolute,
+						(((int16_t) MP.reverse * i8_reverse_flag)
+								* MS.i_q_setpoint), &MS, &MP);
+
+			timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_0,switchtime[0]);
+			timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_1,switchtime[1]);
+			timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_2,switchtime[2]);
+
+	    }
+        __enable_irq();
     }
-    //check the speed for sixstep threshold
-	if (ui16_timertics < SIXSTEPTHRESHOLD && ui16_tim2_recent < 200)
-		ui8_6step_flag = 0;
-	if (ui16_timertics > (SIXSTEPTHRESHOLD * 6) >> 2)
-		ui8_6step_flag = 1;
-
-    // extrapolate rotorposition from filtered speed reading
-    if(MS.hall_angle_detect_flag){//q31_rotorposition_absolute = q31_rotorposition_hall + (q31_t) ((float)(i8_recent_rotor_direction * (deg_30<<1) * ui16_tim2_recent)/(float)(uint32_tics_filtered>>3));//
-//Speed PLL not implemented yet.
-    	if(!ui8_6step_flag){
-    	q31_rotorposition_absolute = q31_rotorposition_hall + MP.angle_correction +
-    									+ (q31_t) (i8_recent_rotor_direction
-    											* ((10923 * ui16_tim2_recent)
-    													/ (uint32_tics_filtered>>3)) << 16);//interpolate angle between two hallevents by scaling timer2 tics, 10923<<16 is 715827883 = 60deg
-    	}
-    	else q31_rotorposition_absolute = q31_rotorposition_hall - MP.reverse * deg_30; //offset of 30 degree to get the middle of the sector
-
-    }
-
-	//get the Phase with highest duty cycle for dynamic phase current reading
-	dyn_adc_state(q31_rotorposition_absolute);
-
-    //q31_rotorposition_absolute=(int16_t)((180.0/75.0)*(float)(1<<31));
-    if(ui_8_PWM_ON_Flag){
-		FOC_calculation(i16_ph1_current, i16_ph2_current,
-					q31_rotorposition_absolute,
-					(((int16_t) MP.reverse * i8_reverse_flag)
-							* MS.i_q_setpoint), &MS, &MP);
-
-		timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_0,switchtime[0]);
-		timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_1,switchtime[1]);
-		timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_2,switchtime[2]);
-
-    }
-    __enable_irq();
+    inj_ADC_flag=1;
 
 }
 
@@ -1919,6 +1931,39 @@ int32_t map_exp (int32_t x, int32_t in_min, int32_t in_max, int32_t out_min, int
 	  mapped_exp= powf(mapped_exp,helper_throttle)*out_max;
 	  return (int32_t)mapped_exp;
   }
+}
+
+void get_phase_current_offset(void){
+	int32_t sum_ph1=0, sum_ph2=0, sum_ph3=0;
+
+	//PWM with 50% duty cycle on all phases -> no phase current flows
+	timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_0,_T>>1);
+	timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_1,_T>>1);
+	timer_channel_output_pulse_value_config(TIMER0,TIMER_CH_2,_T>>1);
+	timer_primary_output_config(TIMER0,ENABLE);
+	ui_8_PWM_ON_Flag=1;
+
+	for (int i = 0; i < 8000; i++) {//let the ADC stabilize
+		inj_ADC_flag=0;
+		while(!inj_ADC_flag);
+	}
+
+	for (int i = 0; i < 64; i++) {
+		inj_ADC_flag=0;
+		while(!inj_ADC_flag);
+		sum_ph1+=i16_ph1_current;
+		sum_ph2+=i16_ph2_current;
+		sum_ph3+=i16_ph3_current;
+	}
+	timer_primary_output_config(TIMER0,DISABLE);
+	ui_8_PWM_ON_Flag=0;
+	ui16_ph_1_offset=sum_ph1>>6;
+	ui16_ph_2_offset=sum_ph2>>6;
+	ui16_ph_3_offset=sum_ph3>>6;
+
+	adc_inserted_channel_offset_config(ADC0, ADC_INSERTED_CHANNEL_0, ui16_ph_3_offset);
+	adc_inserted_channel_offset_config(ADC1, ADC_INSERTED_CHANNEL_0, ui16_ph_2_offset);
+	adc_inserted_channel_offset_config(ADC2, ADC_INSERTED_CHANNEL_0, ui16_ph_1_offset);
 }
 
 uint16_t update_setpoint(void){
