@@ -190,9 +190,9 @@ uint16_t ui16_erps_counter=0;
 uint16_t mapped_throttle=0;
 uint16_t mapped_torque=0;
 char char_dyn_adc_state_old=1;
-int16_t i16_ph1_current=0;
-int16_t i16_ph2_current=0;
-int16_t i16_ph3_current=0;
+int16_t i16_ph1_current=2033;
+int16_t i16_ph2_current=2033;
+int16_t i16_ph3_current=2033;
 
 int8_t i8_reverse_flag = 1;
 const q31_t tics_lower_limit = WHEEL_CIRCUMFERENCE*5*3600/(6*GEAR_RATIO*SPEEDLIMIT*10); //tics=wheelcirc*timerfrequency/(no. of hallevents per rev*gear-ratio*speedlimit)*3600/1000000
@@ -382,7 +382,7 @@ int main(void)
     }
 
     get_torque_correction();
-    get_phase_current_offset();
+    //get_phase_current_offset();
 
     while((adc_value[1])>3000);//safety for bricked throttle
 
@@ -1277,10 +1277,10 @@ void reg_ADC_processing(void)
 	MS.Voltage=voltage_raw_filtered*CAL_BAT_V;//Battery voltage in mV
 	MS.calories=(uint16_t)watt_seconds_used/3600; //Ws to Wh
 
-	temp1=PI_iq.setpoint;
-	temp2=ui16_erps;
-	temp3=MS.i_q;
-	temp4=MS.u_q;
+	temp1=ui16_ph_1_offset;
+	temp2=ui16_ph_2_offset;
+	temp3=ui16_ph_3_offset;
+	temp4=MS.i_q;
 
 	MS.torque_on_crank=(((adc_value[2])*3300)>>12)+torque_offset_correction; //map ADC value to mV
 	if(MS.torque_on_crank>MP.TQ_threshold&&PAS_counter<MP.PAS_timeout)torque_counter=0;//reset counter, if pressure on pedal and pedals rotating
@@ -1879,7 +1879,7 @@ void get_phase_current_offset(void){
 	timer_primary_output_config(TIMER0,ENABLE);
 	ui_8_PWM_ON_Flag=1;
 
-	for (int i = 0; i < 8000; i++) {//let the ADC stabilize
+	for (int i = 0; i < 12000; i++) {//let the ADC stabilize
 		inj_ADC_flag=0;
 		while(!inj_ADC_flag);
 	}
