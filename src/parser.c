@@ -21,6 +21,7 @@ void parse_DPparams(MotorParams_t* MP){
 	MP->throttle_offset=(Para1[34]<<12)/50; //map 5.0V to 12 bit ADC resolution
 	MP->throttle_max=(Para1[35]<<12)/50; //map 5.0V to 12 bit ADC resolution
 	MP->voltage_min=(Para1[3]+(Para1[4]<<8))/CAL_BAT_V;
+	MP->battery_capacity=Para1[7]+(Para1[8]<<8);
 	MP->throttle_exponent=Para1[15];//field cadence sensor signals per rotation
 	MP->Cadence_exponent=Para1[12];
 	MP->legalflag=Para1[14];
@@ -72,7 +73,9 @@ void parse_MOparams(MotorParams_t* MP){
 	Para1[2] = MP->max_voltage;
 	Para1[3] = (MP->voltage_min*CAL_BAT_V)&0xFF;
 	Para1[4] = ((MP->voltage_min*CAL_BAT_V)>>8)&0xFF;
-	Para1[9]= (MP->phase_current_max*CAL_I/1000);
+	Para1[7] = MP->battery_capacity&0xFF;
+	Para1[8] = MP->battery_capacity>>8;
+	Para1[9] = (MP->phase_current_max*CAL_I/1000);
 	Para1[10]= MP->freerun_strenght;
 	Para1[12]= MP->Cadence_exponent;
 	Para1[14]= MP->legalflag;
@@ -133,6 +136,7 @@ void InitEEPROM(MotorParams_t* MP){
 	MP->throttle_exponent=100; //value/100: default value 1
 	MP->reverse=REVERSE;
 	MP->Cadence_exponent=10;
+	MP->battery_capacity = 645; // in Wh, EBS Pure Power 48V battery
 	MP->pulses_per_revolution=PULSES_PER_REVOLUTION;
 	MP->phase_current_max = PH_CURRENT_MAX;
 	MP->voltage_min=VOLTAGE_MIN;

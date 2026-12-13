@@ -388,7 +388,7 @@ int main(void)
 
 	helper_cadence=((float)1.0/((float)1.0+(float)MP.Cadence_exponent));
 	helper_throttle= (float)MP.throttle_exponent/100.0;
-	helper_distance=(float)MP.wheel_cirumference/(float)(MP.pulses_per_revolution*1000);
+	helper_distance=(float)MP.wheel_cirumference/(float)(MP.pulses_per_revolution*1000); //distance per wheel revolution in m
     //autodetect();
 
     while (1){
@@ -478,6 +478,9 @@ int main(void)
 #endif
 
             	watt_seconds_used+=MS.Battery_Current*MS.Voltage*0.00000005; //*1/(1000*1000*20) for mA to A, mV to V, 20Hz
+            	MS.average_consumption=watt_seconds_used/MS.distance_since_startup; //wattseconds per meter
+            	MS.estimated_range_left=(MP.battery_capacity*3600-watt_seconds_used)/MS.average_consumption; //Range in m
+
             	if(pollnumber>2)pollnumber=0;
             	sendCAN_Poll(&MP,&MS,Poll_commands[pollnumber]);
             	pollnumber++;
@@ -1277,14 +1280,14 @@ void reg_ADC_processing(void)
 	MS.Voltage=voltage_raw_filtered*CAL_BAT_V;//Battery voltage in mV
 	MS.calories=(uint16_t)watt_seconds_used/3600; //Ws to Wh
 
-	temp1=ui16_ph_1_offset;
-	temp2=ui16_ph_2_offset;
-	temp3=ui16_ph_3_offset;
+	temp1=(int16_t)MS.average_consumption;
+	temp2=(int16_t)MS.estimated_range_left;
+	temp3=(uint16_t)MS.distance_since_startup;
 	temp4=MS.i_q;
 
 	MS.torque_on_crank=(((adc_value[2])*3300)>>12)+torque_offset_correction; //map ADC value to mV
 	if(MS.torque_on_crank>MP.TQ_threshold&&PAS_counter<MP.PAS_timeout)torque_counter=0;//reset counter, if pressure on pedal and pedals rotating
-	MS.range=MP.PAS_direction*100; //number of torquesensor calibrations at runtime
+	MS.range=MS.estimated_range_left/10; //Estimated Range left is in m, protocol expects value in 10m
     slow_loop_counter ++;
     if(torque_counter<64000)torque_counter++;
     if(PAS_counter<64000)PAS_counter++;

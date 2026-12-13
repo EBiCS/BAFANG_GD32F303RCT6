@@ -84,6 +84,8 @@ typedef struct
 	int32_t         Battery_Current;
 	int32_t			teta_obs;
 	float       	distance_since_startup;
+	float       	average_consumption;
+	float			estimated_range_left;
 	int32_t       	sin_delay_filter;
 	int32_t       	cos_delay_filter;
 	int16_t 		torque_on_crank;
