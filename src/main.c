@@ -1278,11 +1278,13 @@ void reg_ADC_processing(void)
 	voltage_raw_filtered=voltage_raw_cumulated>>6;
 
 	MS.Voltage=voltage_raw_filtered*CAL_BAT_V;//Battery voltage in mV
-	MS.calories=MS.light_flag+
-			(gpio_input_bit_get(GPIOB,GPIO_PIN_10)<<1)+
-			(gpio_input_bit_get(GPIOB,GPIO_PIN_6)<<2)+
-			(gpio_input_bit_get(GPIOB,GPIO_PIN_3)<<3)+
-			(gpio_input_bit_get(GPIOC,GPIO_PIN_0)<<4);//(uint16_t)watt_seconds_used/3600; //Ws to Wh
+//	MS.calories=MS.light_flag+
+//			(gpio_input_bit_get(GPIOB,GPIO_PIN_10)<<1)+
+//			(gpio_input_bit_get(GPIOB,GPIO_PIN_6)<<2)+
+//			(gpio_input_bit_get(GPIOB,GPIO_PIN_3)<<3)+
+//			(gpio_input_bit_get(GPIOC,GPIO_PIN_0)<<4);//(uint16_t)watt_seconds_used/3600; //Ws to Wh
+
+	MS.calories=MP.not_used_1;
 
 	temp1=(int16_t)MS.average_consumption;
 	temp2=(int16_t)MS.estimated_range_left;

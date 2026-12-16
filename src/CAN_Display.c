@@ -49,7 +49,7 @@ uint16_t k=0;
 uint8_t level_code;
 uint8_t level_code_old;
 uint8_t level_counter;
-
+uint8_t light_flag_old=0;
 uint16_t Rx_MF_active=0;
 uint16_t checksum=0;
 
@@ -189,8 +189,11 @@ void processCAN_Rx(MotorParams_t* MP, MotorState_t* MS){
 			}
 			if (receive_message.rx_data[1]==6)MS->pushassist_flag=SET;
 			else MS->pushassist_flag=RESET;
+
 			if (receive_message.rx_data[2]&0b1)MS->light_flag=SET;
 			else MS->light_flag=RESET;
+			if (MS->light_flag!=light_flag_old)MP->not_used_1++;
+			light_flag_old=MS->light_flag;
 			if (receive_message.rx_data[2]&0b10)MS->button_up_flag=SET;
 			else MS->button_up_flag=RESET;
 			if (receive_message.rx_data[2]&0b100000)MS->button_down_flag=SET;
