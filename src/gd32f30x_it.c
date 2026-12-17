@@ -142,10 +142,27 @@ void SysTick_Handler(void)
 
 
 
+#define CAN_RX_BUF_SIZE 16 //must be a power of two, same value as in main.c
+
+can_receive_message_struct can_rx_buf[CAN_RX_BUF_SIZE];
+volatile uint8_t can_rx_head = 0;      //written only by the ISR
+volatile uint8_t can_rx_tail = 0;      //written only by the main loop
+volatile uint32_t can_rx_overflow = 0; //diagnostics: frames dropped because the buffer was full
+
 void CAN0_RX1_IRQHandler(void)
 {
-    /* check the receive message */
-    can_message_receive(CAN0, CAN_FIFO1, &receive_message);
-    receive_flag = SET;
-
+    /* empty the whole FIFO, several frames may be pending */
+    while(can_receive_message_length_get(CAN0, CAN_FIFO1) > 0){
+        uint8_t next = (can_rx_head + 1) & (CAN_RX_BUF_SIZE - 1);
+        if(next != can_rx_tail){
+            can_message_receive(CAN0, CAN_FIFO1, &can_rx_buf[can_rx_head]);
+            can_rx_head = next;
+        }
+        else{
+            /* buffer full: still release the frame, otherwise the interrupt fires endlessly */
+            can_receive_message_struct dummy;
+            can_message_receive(CAN0, CAN_FIFO1, &dummy);
+            can_rx_overflow++;
+        }
+    }
 }

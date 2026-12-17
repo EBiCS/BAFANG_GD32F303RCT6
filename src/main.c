@@ -55,7 +55,16 @@ uint32_t WordNum = ((FMC_WRITE_END_ADDR - FMC_WRITE_START_ADDR) >> 2);
 
 can_trasnmit_message_struct transmit_message;
 can_receive_message_struct receive_message;
-FlagStatus receive_flag;
+FlagStatus receive_flag; //no longer used, CAN reception runs over the ring buffer below
+
+/* CAN receive ring buffer, filled in CAN0_RX1_IRQHandler (gd32f30x_it.c), emptied in main loop */
+#ifndef CAN_RX_BUF_SIZE
+#define CAN_RX_BUF_SIZE 16 //must be a power of two
+#endif
+extern can_receive_message_struct can_rx_buf[CAN_RX_BUF_SIZE];
+extern volatile uint8_t can_rx_head;
+extern volatile uint8_t can_rx_tail;
+extern volatile uint32_t can_rx_overflow;
 FlagStatus PAS_flag=0;
 FlagStatus Speed_flag=0;
 FlagStatus reg_ADC_flag=0;
@@ -301,7 +310,7 @@ int main(void)
     /* initialize CAN and CAN filter */
     can_networking_init();
 
-    /* enable CAN receive FIFO0 not empty interrupt */
+    /* enable CAN receive FIFO1 not empty interrupt */
     receive_flag = RESET;
 
     can_interrupt_enable(CAN0, CAN_INTEN_RFNEIE1);
@@ -395,8 +404,9 @@ int main(void)
     	fwdgt_counter_reload();
 
 #if (DISPLAY_TYPE == DISPLAY_TYPE_BAFANG)
-    	if(receive_flag){
-    		receive_flag = RESET;
+    	while(can_rx_tail != can_rx_head){
+    		receive_message = can_rx_buf[can_rx_tail]; //working copy, only touched in main context
+    		can_rx_tail = (can_rx_tail + 1) & (CAN_RX_BUF_SIZE - 1);
     		processCAN_Rx(&MP, &MS);
     	}
 
@@ -1284,7 +1294,7 @@ void reg_ADC_processing(void)
 //			(gpio_input_bit_get(GPIOB,GPIO_PIN_3)<<3)+
 //			(gpio_input_bit_get(GPIOC,GPIO_PIN_0)<<4);//(uint16_t)watt_seconds_used/3600; //Ws to Wh
 
-	MS.calories=MP.not_used_1;
+	MS.calories=can_rx_overflow;
 
 	temp1=(int16_t)MS.average_consumption;
 	temp2=(int16_t)MS.estimated_range_left;

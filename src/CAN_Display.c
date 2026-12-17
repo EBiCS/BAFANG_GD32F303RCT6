@@ -143,7 +143,7 @@ void processCAN_Rx(MotorParams_t* MP, MotorState_t* MS){
 		}
 
 
-		if(Ext_ID_Rx.command==0x6300){
+		if(Ext_ID_Rx.command==0x6300 && receive_message.rx_dlen>=3){ //need rx_data[0..2], otherwise stale bytes of an older frame would be used
 			level_code=receive_message.rx_data[1];
 			if(level_code==level_code_old&&level_counter<3)level_counter++;
 			if(level_code!=level_code_old){
@@ -191,8 +191,8 @@ void processCAN_Rx(MotorParams_t* MP, MotorState_t* MS){
 			if (receive_message.rx_data[1]==6)MS->pushassist_flag=SET;
 			else MS->pushassist_flag=RESET;
 			//switch light with some hysteresis to avoid blinks
-			if (receive_message.rx_data[2]&0b1&&light_counter<10)light_counter++;
-			if (!receive_message.rx_data[2]&0b1&&light_counter)light_counter--;
+			if ((receive_message.rx_data[2]&0b1)&&light_counter<10)light_counter++;
+			if (!(receive_message.rx_data[2]&0b1)&&light_counter)light_counter--;
 			if(light_counter>7)MS->light_flag=SET;
 			if(light_counter<3) MS->light_flag=RESET;
 
@@ -596,6 +596,8 @@ void send_multiframe(uint16_t command, char* data, uint8_t length ){
 }
 
 void append_multiframe(uint16_t command, char* data){
+	//bounds check: Para0..Para2 are 64 bytes each, the index comes from the CAN ID
+	if(((uint32_t)command*8 + receive_message.rx_dlen) > 64) return;
 	memcpy(data+command*8, &receive_message.rx_data,receive_message.rx_dlen );
 
 }
