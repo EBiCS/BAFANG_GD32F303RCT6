@@ -1292,9 +1292,9 @@ void reg_ADC_processing(void)
 //			(gpio_input_bit_get(GPIOB,GPIO_PIN_10)<<1)+
 //			(gpio_input_bit_get(GPIOB,GPIO_PIN_6)<<2)+
 //			(gpio_input_bit_get(GPIOB,GPIO_PIN_3)<<3)+
-//			(gpio_input_bit_get(GPIOC,GPIO_PIN_0)<<4);//(uint16_t)watt_seconds_used/3600; //Ws to Wh
+//			(gpio_input_bit_get(GPIOC,GPIO_PIN_0)<<4);
 
-	MS.calories=can_rx_overflow;
+	MS.calories=(uint16_t)watt_seconds_used/3600; //Ws to Wh;
 
 	temp1=(int16_t)MS.average_consumption;
 	temp2=(int16_t)MS.estimated_range_left;
